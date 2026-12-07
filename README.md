@@ -79,7 +79,7 @@ All scripts were run using R version 4.4.1 (R Core Team 2024). The packages each
 
 ## Citation
 
-If you use this code, please cite the manuscript "The importance of social interactions and trust in organizations on landowner interest in temporary versus permanent conservation programs."
+If you use this code, please cite the version archived on Zenodo, using the DOI and citation on its Zenodo record.
 
 ## License
 
