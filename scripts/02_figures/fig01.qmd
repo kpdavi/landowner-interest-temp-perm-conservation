@@ -1,0 +1,156 @@
+---
+title: "Figure 1: factor analysis of mixed data"
+---
+
+This script creates Figure 1 of the manuscript: (a) the variables on the first two dimensions of the factor analysis of mixed data (FAMD), with the interest group (a supplementary variable) in purple, and (b) the 95% confidence ellipses of each interest group on those dimensions.
+
+# Load required packages
+
+```{r}
+#| label: required-packages
+pacman::p_load(
+  here,       # for reproducible working directory
+  tidyverse,  # for data wrangling
+  FactoMineR, # for factor analysis of mixed data
+  factoextra, # for visualizing factor analysis results
+  cowplot     # for arranging plots
+  )
+```
+
+# Set global variables and project options
+
+```{r}
+#| label: set-global-variables-project-options
+
+# Global variables ----
+source(here("scripts", "00_setup.R"))
+
+# Random seed (the same seed used for the models) ----
+## Labels are placed with repel = TRUE, which positions them at random; setting the seed places them the same way every time this script is run
+set.seed(4567)
+
+# Don't report numbers using scientific notation
+options(scipen = 999)
+```
+
+# Import data
+
+```{r}
+#| label: import-data
+
+load(file.path(paths$famd, "famd_results.RData"))
+```
+
+# Percent of variance explained by the first two dimensions
+
+```{r}
+#| label: get-eigenvalues
+
+eig_val <- as.data.frame(get_eigenvalue(res_famd))
+
+contrib_dim1 <- round(eig_val["Dim.1", "variance.percent"], 1)
+contrib_dim2 <- round(eig_val["Dim.2", "variance.percent"], 1)
+```
+
+The first two dimensions explain `r contrib_dim1`% and `r contrib_dim2`% of the variance in the data.
+
+# Plots
+
+## (a) Variables
+
+```{r}
+#| label: plot-variables
+
+plot_variables <- fviz_famd_var(
+  res_famd,
+  repel = TRUE,
+  col.var = "gray10",
+  labelsize = 5
+  ) +
+  labs(
+    title = "",
+    x = paste0("Principal Dimension 1 (", contrib_dim1, "%)"),
+    y = paste0("Principal Dimension 2 (", contrib_dim2, "%)")
+    ) +
+  theme_bw() +
+  theme(
+    axis.title = element_text(size = 16),
+    axis.text = element_text(size = 14)
+  )
+
+# Add the interest group (supplementary variable) in purple ----
+plot_variables <- fviz_add(
+  plot_variables,
+  res_famd$var$coord.sup,
+  color = "darkorchid",
+  labelsize = 5,
+  repel = TRUE
+  )
+
+plot_variables
+```
+
+## (b) 95% confidence ellipses of each interest group
+
+```{r}
+#| label: plot-95-percent-ellipses
+
+plot_ellipses <- fviz_mfa_ind(
+  res_famd,
+  habillage = "Interest group",  # color by interest group
+  palette = as.character(palette_interest_groups),
+  addEllipses = TRUE,
+  ellipse.type = "confidence",
+  geom = "none"
+  ) +
+  labs(
+    title = "",
+    x = paste0("Principal Dimension 1 (", contrib_dim1, "%)"),
+    y = paste0("Principal Dimension 2 (", contrib_dim2, "%)"),
+    color = "Interest group",
+    fill = "Interest group"
+    ) +
+  theme_bw() +
+  theme(
+    legend.position = "bottom",
+    axis.title = element_text(size = 16),
+    axis.text = element_text(size = 14),
+    legend.title = element_text(size = 16),
+    legend.text = element_text(size = 14)
+  ) +
+  # Two-row legend so the five interest groups fit within the figure width
+  guides(
+    color = guide_legend(nrow = 2, byrow = TRUE),
+    fill = guide_legend(nrow = 2, byrow = TRUE)
+  )
+
+plot_ellipses
+```
+
+# Combine and save Figure 1
+
+```{r}
+#| label: combine-save-plots
+
+fig1 <- plot_grid(
+  plot_variables, plot_ellipses,
+  nrow = 1,
+  ncol = 2,
+  align = "h",
+  axis = "l",
+  rel_widths = c(0.8, 1),
+  labels = c("(a)", "(b)"),
+  label_size = 16
+  )
+
+fig1
+
+ggsave(
+  file.path(paths$figures, "fig01.png"),
+  fig1,
+  width = 17,
+  height = 6,
+  units = "in",
+  dpi = 600
+  )
+```

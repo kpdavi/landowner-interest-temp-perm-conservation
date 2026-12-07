@@ -1,0 +1,145 @@
+---
+title: "Figures 3–5: predicted probabilities from the multinomial logistic regression model"
+---
+
+This script creates Figures 3–5 of the manuscript: the predicted probability of each interest group (population level, with the other covariates at their mean or reference level) across
+
+-   Figure 3: income from agriculture, with and without a positive interaction with USDA.
+-   Figure 4: trust in conservation nonprofits / land trusts.
+-   Figure 5: political orientation.
+
+# Load required packages
+
+```{r}
+#| label: required-packages
+pacman::p_load(
+  here,     # for reproducible working directory
+  tidyverse # for data wrangling
+  )
+```
+
+# Set global variables and create functions
+
+```{r}
+#| label: set-global-variables-create-functions
+
+# Global variables ----
+source(here("scripts", "00_setup.R"))
+
+# Don't report numbers using scientific notation
+options(scipen = 999)
+
+# Functions ----
+## Plot the predicted probabilities across the levels of a categorical covariate (Figures 4 and 5)
+plot.predictions.categorical <- function(preds, x_label) {
+  # group = response.level keeps each interest group's 80% and 95% credible intervals at the same position
+  ggplot(preds, aes(x = x.level, y = predicted, color = response.level, group = response.level)) +
+    geom_pointrange(
+      aes(ymin = conf.low, ymax = conf.high, linewidth = factor(.width)),
+      position = position_dodge(width = 0.5),
+      size = 0.4
+      ) +
+    # Thick lines for the 80% credible interval, thin lines for the 95% credible interval
+    scale_linewidth_manual(values = c("0.8" = 1, "0.95" = 0.3), guide = "none") +
+    scale_color_manual(values = palette_interest_groups) +
+    labs(x = x_label, y = "Predicted probability", color = "Interest group") +
+    theme_bw() +
+    theme(
+      legend.position = "bottom",
+      axis.text = element_text(size = 12),
+      axis.title = element_text(size = 14),
+      legend.text = element_text(size = 12),
+      legend.title = element_text(size = 14)
+    )
+}
+```
+
+# Import predictions
+
+```{r}
+#| label: import-predictions
+
+predictions <- read.csv(file.path(paths$model, "predictions_multinomial_regression.csv"), header = TRUE) |>
+  # Interest groups in the order of the legend
+  mutate(response.level = factor(response.level, levels = names(palette_interest_groups)))
+```
+
+# Figure 3: income from agriculture and a positive interaction with USDA
+
+Means (lines) and 80% (dark ribbons) and 95% (light ribbons) credible intervals.
+
+```{r}
+#| label: plot-fig3
+
+preds_interaction <- predictions |>
+  filter(covariate.name == "income.Ag.q34 * interact.usda.pos") |>
+  mutate(
+    x.original.label = as.numeric(x.original.label),
+    interaction.val = case_when(
+      interaction.val == "0" ~ "Lack of interaction with USDA",
+      interaction.val == "1" ~ "Positive interaction with USDA"
+    )
+  ) |>
+  dplyr::select(x.original.label, response.level, predicted, .width, conf.low, conf.high, interaction.val) |>
+  # One column for each credible interval's limits (e.g., conf.low_0.8)
+  pivot_wider(names_from = .width, values_from = c(conf.low, conf.high))
+
+fig3 <- ggplot(preds_interaction, aes(x = x.original.label, y = predicted, color = response.level, fill = response.level)) +
+  geom_ribbon(aes(ymin = conf.low_0.95, ymax = conf.high_0.95), alpha = 0.3, color = NA) +
+  geom_ribbon(aes(ymin = conf.low_0.8, ymax = conf.high_0.8), alpha = 0.6, color = NA) +
+  geom_line(linewidth = 0.7) +
+  facet_grid(
+    vars(response.level), vars(interaction.val),
+    scales = "free_y",
+    labeller = labeller(response.level = label_wrap_gen(width = 12))
+    ) +
+  scale_color_manual(values = palette_interest_groups) +
+  scale_fill_manual(values = palette_interest_groups) +
+  labs(
+    x = "Income from agriculture (%)",
+    y = "Predicted probability",
+    color = "Interest group",
+    fill = "Interest group"
+    ) +
+  theme_bw() +
+  theme(
+    legend.position = "bottom",
+    axis.text = element_text(size = 12),
+    axis.title = element_text(size = 14),
+    legend.text = element_text(size = 12),
+    legend.title = element_text(size = 14),
+    strip.text = element_text(size = 14)
+  )
+
+fig3
+
+ggsave(file.path(paths$figures, "fig03.png"), fig3, width = 11, height = 8.5, units = "in", dpi = 600)
+```
+
+# Figures 4 and 5: trust in conservation nonprofits / land trusts, and political orientation
+
+Means (points) and 80% (thick lines) and 95% (thin lines) credible intervals.
+
+```{r}
+#| label: plot-fig4-fig5
+
+# Figure 4: trust in conservation nonprofits / land trusts ----
+fig4 <- predictions |>
+  filter(covariate.name == "trust.nonprofitLandtrust") |>
+  mutate(x.level = factor(if_else(x.value == "1", "Trusts", "Lacks trust"), levels = c("Lacks trust", "Trusts"))) |>
+  plot.predictions.categorical(x_label = "Trust in conservation non-profits / land trusts")
+
+fig4
+
+ggsave(file.path(paths$figures, "fig04.png"), fig4, width = 10.5, height = 6, units = "in", dpi = 600)
+
+# Figure 5: political orientation, from conservative (the reference) to liberal ----
+fig5 <- predictions |>
+  filter(covariate.name == "politicalView.q32.cat3") |>
+  mutate(x.level = factor(x.value, levels = c("Conservative", "Moderate", "Liberal"))) |>
+  plot.predictions.categorical(x_label = "Political orientation")
+
+fig5
+
+ggsave(file.path(paths$figures, "fig05.png"), fig5, width = 10.5, height = 5, units = "in", dpi = 600)
+```

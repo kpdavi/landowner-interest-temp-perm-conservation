@@ -1,0 +1,172 @@
+---
+title: "Generate predicted probabilities from the multinomial logistic regression model"
+---
+
+This script calculates the predicted probability of each interest group across the values of each covariate (marginal effects), with the other covariates held at their mean for continuous covariates or reference level for categorical covariates. Predictions are at the population level (i.e., don't include the group-level effect of any particular state and county). The predictions are used for Figures 3–5, Appendix S8, and the predicted probabilities reported in the manuscript.
+
+# Load required packages
+
+```{r}
+#| label: required-packages
+pacman::p_load(
+  here,      # for reproducible working directory
+  tidyverse, # for data wrangling
+  brms,      # for predictions from the multinomial logistic regression model
+  tidybayes  # for formatting predictions from the model
+  )
+```
+
+# Set global variables
+
+```{r}
+#| label: set-global-variables
+
+# Global variables ----
+source(here("scripts", "00_setup.R"))
+
+# Don't report numbers using scientific notation
+options(scipen = 999)
+```
+
+# Import data and model
+
+```{r}
+#| label: import-data-model
+
+# Data for modeling (original and standardized) ----
+load(file.path(paths$data, name_data_for_model))
+
+# Fitted model ----
+load(file.path(paths$model, "output_multinomial_regression.RData"))
+```
+
+# Identify covariates
+
+```{r}
+#| label: identify-covariates
+
+# Covariates in the model formula, keeping the interaction as one term (e.g., "income.Ag.q34 * interact.usda.pos") ----
+vector_covariates <- brms_formula[["formula"]][[3]] |>
+  deparse1() |>
+  str_split(" \\+ ") |>
+  unlist() |>
+  str_trim() |>
+  # The state and county group-level effect isn't a covariate
+  str_subset("\\|", negate = TRUE)
+
+# Continuous and categorical covariates ----
+numeric_vars <- data_for_model_scaled |>
+  dplyr::select(where(is.numeric)) |>
+  names()
+
+## The response and the state and county group-level effect aren't covariates
+factor_vars <- data_for_model_scaled |>
+  dplyr::select(where(is.factor), where(is.character)) |>
+  dplyr::select(-c(response.num, state_county)) |>
+  names()
+
+model_covariates <- attr(terms(formula(model_full)$formula), "term.labels")
+```
+
+# Create the prediction grid
+
+For each covariate, one row per value to predict for: 50 evenly spaced values from the minimum to the maximum for continuous covariates, and every level for categorical covariates. For the interaction, every combination of the two covariates. All other covariates are held at their mean (0 for standardized covariates) or reference level.
+
+```{r}
+#| label: create-prediction-grid
+
+master_grid <- map_dfr(vector_covariates, function(cov_name) {
+
+  # Covariates to vary (two for the interaction) ----
+  terms_to_vary <- str_trim(unlist(str_split(cov_name, "[:*+]")))
+
+  # Values of the covariates being varied ----
+  focal_list <- map(terms_to_vary, function(term) {
+    if (term %in% numeric_vars) {
+      seq(min(data_for_model_scaled[[term]], na.rm = TRUE),
+          max(data_for_model_scaled[[term]], na.rm = TRUE), length.out = 50)
+    } else {
+      levels(as.factor(data_for_model_scaled[[term]]))
+    }
+  })
+  names(focal_list) <- terms_to_vary
+
+  # All other covariates: continuous at their mean (0), categorical at their reference level ----
+  other_numeric_vars <- setdiff(numeric_vars, terms_to_vary)
+  other_numeric_list <- rep(list(0), length(other_numeric_vars))
+  names(other_numeric_list) <- other_numeric_vars
+
+  other_factor_vars <- setdiff(factor_vars, terms_to_vary)
+  other_factor_list <- map(other_factor_vars, \(v) levels(as.factor(data_for_model_scaled[[v]]))[1])
+  names(other_factor_list) <- other_factor_vars
+
+  # Every combination, labeled by the covariate being varied ----
+  do.call(expand_grid, c(focal_list, other_numeric_list, other_factor_list)) |>
+    mutate(
+      covariate.name = cov_name,
+      # Value on the x-axis
+      x.value = as.character(.data[[terms_to_vary[1]]]),
+      var.type = if (terms_to_vary[1] %in% numeric_vars) "numeric" else "factor",
+      # Value of the second covariate, for the interaction
+      interaction.val = if (length(terms_to_vary) > 1) as.character(.data[[terms_to_vary[2]]]) else NA_character_
+    )
+})
+```
+
+# Generate predictions
+
+```{r}
+#| label: generate-predictions
+
+final_predictions <- model_full |>
+  # Predicted probability of each interest group under every posterior draw. re_formula = NA gives population-level predictions (no state and county group-level effect).
+  add_epred_draws(newdata = master_grid, re_formula = NA) |>
+  group_by(covariate.name, x.value, var.type, interaction.val, .category,
+           across(any_of(model_covariates))) |>
+  # Mean and 80% and 95% credible intervals
+  point_interval(.epred, .point = mean, .width = c(0.80, 0.95)) |>
+  ungroup() |>
+  mutate(response.level = recode(as.character(.category), !!!vec_pairs_response)) |>
+  rename(predicted = .epred, conf.low = .lower, conf.high = .upper)
+```
+
+# Convert standardized covariate values to their original scale
+
+```{r}
+#| label: convert-to-original-scale
+
+# Mean and standard deviation of each continuous covariate in the original data ----
+scaling_lookup <- data_for_model_original |>
+  summarise(across(all_of(numeric_vars),
+                   list(mean = \(x) mean(x, na.rm = TRUE),
+                        sd = \(x) sd(x, na.rm = TRUE)))) |>
+  pivot_longer(everything(), names_to = c("var", ".value"), names_sep = "_")
+
+## The interaction is plotted across income from agriculture, so it uses the same mean and SD
+scaling_lookup <- scaling_lookup |>
+  bind_rows(
+    scaling_lookup |>
+      filter(var == "income.Ag.q34") |>
+      mutate(var = "income.Ag.q34 * interact.usda.pos")
+  )
+
+# Original-scale value of each prediction's x-axis value ----
+predictions_with_unscaled <- final_predictions |>
+  left_join(scaling_lookup, by = c("covariate.name" = "var")) |>
+  mutate(
+    x.original = if_else(var.type == "numeric", as.numeric(x.value) * sd + mean, NA_real_),
+    x.original.label = if_else(var.type == "factor", x.value, as.character(round(x.original, 2)))
+  )
+```
+
+# Save predictions
+
+```{r}
+#| label: save-predictions
+
+write.csv(
+  predictions_with_unscaled,
+  file.path(paths$model, "predictions_multinomial_regression.csv"),
+  row.names = FALSE
+  )
+```

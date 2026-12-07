@@ -1,0 +1,12 @@
+author: Kristin P. Davis
+format:
+  html:
+    code-overflow: wrap
+    code-fold: show
+    code-summary: "Show/hide code"
+    embed-resources: true
+toc: true
+execute:
+  message: false
+  warning: false
+editor: source

@@ -1,0 +1,155 @@
+---
+title: "Factor analysis of mixed data"
+---
+
+This script runs the factor analysis of mixed data (FAMD) of the landowner interest groups and model covariates. The methods and results are described in the manuscript. Figure 1 is drawn from these results in `02_figures/fig01.qmd`.
+
+# Load required packages
+
+```{r}
+#| label: required-packages
+pacman::p_load(
+  here,       # for reproducible working directory
+  tidyverse,  # for data wrangling
+  FactoMineR, # for factor analysis of mixed data
+  factoextra, # for visualizing factor analysis results
+  gridExtra,  # for arranging plots
+  kableExtra  # for tables with prettier formatting
+  )
+```
+
+# Set global variables and project options
+
+```{r}
+#| label: set-global-variables-project-options
+
+# Global variables ----
+source(here("scripts", "00_setup.R"))
+
+# Random seed (the same seed used for the models) ----
+## Plot labels are placed with repel = TRUE, which positions them at random; setting the seed places them the same way every time this script is run
+set.seed(4567)
+
+# Don't report numbers using scientific notation
+options(scipen = 999)
+```
+
+# Import data
+
+```{r}
+#| label: data-import
+
+# Data for analysis ----
+load(file.path(paths$data, name_data_for_model))
+
+# Covariate information ----
+table_covs <- read.csv(file.path(paths$metadata, "covariate_info.csv"), header = TRUE)
+```
+
+# Format data
+
+The interest group is included as a supplementary variable: its position on the FAMD dimensions is calculated, but it doesn't contribute to them. The binary covariates are given readable category names.
+
+```{r}
+#| label: data-format
+
+# Readable covariate names (named vector: the new names are the names, the column names are the values) ----
+map_cov_names <- setNames(
+  table_covs$column.name,
+  table_covs$covariate.name.var
+  )
+
+# Data for the FAMD ----
+data_for_famd <- data_for_model_original |>
+  dplyr::select(response.num, all_of(table_covs$column.name)) |>
+  mutate(
+    `Interest group` = recode(response.num, !!!vec_pairs_response),
+    trust.federal = case_when(
+      trust.federal == "1" ~ "Trusts federal",
+      trust.federal == "0" ~ "Doesn't trust federal"
+      ),
+    trust.stateLocal = case_when(
+      trust.stateLocal == "1" ~ "Trusts state/local",
+      trust.stateLocal == "0" ~ "Doesn't trust state/local"
+      ),
+    trust.nonprofitLandtrust = case_when(
+      trust.nonprofitLandtrust == "1" ~ "Trusts nonprofit/land trust",
+      trust.nonprofitLandtrust == "0" ~ "Doesn't trust nonprofit/land trust"
+      ),
+    interact.usda.pos = case_when(
+      interact.usda.pos == "1" ~ "Positive interaction with USDA",
+      interact.usda.pos == "0" ~ "Not a positive interaction or didn't interact with USDA"
+      )
+    ) |>
+  dplyr::select(-response.num) |>
+  rename(!!!map_cov_names)
+```
+
+# Factor analysis of mixed data
+
+```{r}
+#| label: famd
+
+res_famd <- FAMD(
+  base = data_for_famd,
+  ncp = 5,
+  sup.var = which(names(data_for_famd) == "Interest group"),
+  graph = FALSE
+)
+```
+
+## Save FAMD results
+
+```{r}
+#| label: save-famd-results
+
+save(res_famd, file = file.path(paths$famd, "famd_results.RData"))
+```
+
+# Eigenvalues
+
+```{r}
+#| label: tbl-eigenvalues
+#| tbl-cap: "Eigenvalue and percent of variance explained by each FAMD dimension."
+
+get_eigenvalue(res_famd) |>
+  as.data.frame() |>
+  rownames_to_column("Dimension") |>
+  rename(
+    Eigenvalue = eigenvalue,
+    `Variance (%)` = variance.percent,
+    `Cumulative variance (%)` = cumulative.variance.percent
+  ) |>
+  kbl(format = "html", digits = 2) |>
+  kable_paper(bootstrap_options = "striped")
+```
+
+```{r}
+#| label: plot-eigenvalues
+
+grid.arrange(
+  fviz_eig(res_famd, choice = "eigenvalue", geom = "line"),
+  fviz_eig(res_famd),
+  ncol = 2
+  )
+```
+
+# Variables
+
+```{r}
+#| label: plot-variables
+
+# Variables on the first two dimensions, with the interest group (supplementary variable) added in purple ----
+fviz_famd_var(res_famd, repel = TRUE) |>
+  fviz_add(res_famd$var$coord.sup, color = "darkorchid", repel = TRUE)
+```
+
+In the contribution plots below, the red dashed line is the contribution each variable would make if all variables contributed equally (100% divided by the number of variables).
+
+```{r}
+#| label: plot-contributions
+
+# Contribution of each variable to the first and second dimensions ----
+fviz_contrib(res_famd, "var", axes = 1)
+fviz_contrib(res_famd, "var", axes = 2)
+```

@@ -1,0 +1,311 @@
+---
+title: "Create the response variable and covariates, and check the covariates, for the multinomial regression model"
+---
+
+This script creates the data for the multinomial regression model:
+
+1. The trust and USDA interaction covariates, based on the factor analysis in `02_factor_analysis_trust_interactions.qmd`.
+2. The response variable: each landowner's interest group (e.g., interested in a habitat lease only).
+3. The complete dataset for the model, with the response variable and covariates, and checks for correlations and multicollinearity in the covariates.
+
+# Load required packages
+
+```{r}
+#| label: required-packages
+pacman::p_load(
+  here,       # for reproducible working directory
+  tidyverse,  # for data wrangling
+  janitor,    # for the tabyl() function
+  kableExtra, # for tables with prettier formatting
+  vcd,        # for conducting Cramer's V tests
+  car         # for calculating variance inflation factors
+  )
+```
+
+# Set global variables and project options
+
+```{r}
+#| label: set-global-variables-project-options
+
+# Global variables ----
+source(here("scripts", "00_setup.R"))
+
+# Function to calculate and plot Cramér's V comparisons for nominal variables ----
+source(here("scripts", "00_processing", "utils_calculate_and_plot_cramersV.R"))
+
+# Don't report numbers using scientific notation
+options(scipen = 999)
+```
+
+# Import data
+
+```{r}
+#| label: import-data
+
+# Formatted survey data ----
+data_form <- read.csv(file.path(paths$data, name_survey_formatted), header = TRUE)
+
+# Covariate information ----
+## This table was made manually
+table_covs <- read.csv(file.path(paths$metadata, "covariate_info.csv"), header = TRUE)
+```
+
+# Create covariates for trust and interactions
+
+Based on the factor analysis (`02_factor_analysis_trust_interactions.qmd`):
+
+-   Three binary trust variables (1 = trusts or strongly trusts at least one of the organizations in the group; 0 = otherwise): federal agencies (USDA or other federal agencies), state / local agencies (state fish and wildlife agency or county / local agency), and nonprofits / land trusts (land trust or nonprofit conservation organization).
+-   One binary variable for a positive interaction with USDA (1 = interacted and intend to again; 0 = never interacted or interacted but do not intend to again).
+
+```{r}
+#| label: create-trust-interact-variables
+
+data_new_vars <- data_form |>
+  mutate(
+    # Trust variables ----
+    trust.federal = if_else(trust.usda.q20a %in% c("Trust", "Strongly trust") | trust.otherFed.q20b %in% c("Trust", "Strongly trust"), 1, 0),
+    trust.stateLocal = if_else(trust.state.q20c %in% c("Trust", "Strongly trust") | trust.localAgency.q20d %in% c("Trust", "Strongly trust"), 1, 0),
+    trust.nonprofitLandtrust = if_else(trust.landTrust.q20f %in% c("Trust", "Strongly trust") | trust.nonprofit.q20g %in% c("Trust", "Strongly trust"), 1, 0),
+
+    # Positive interaction with USDA ----
+    interact.usda.pos = if_else(interact.usda.q19a == "Interacted and intend to again", 1, 0)
+  )
+```
+
+# Create response categories and set reference level
+
+Each landowner is placed in one of five interest groups, based on their interest in a habitat lease (Q14) and their likelihood of doing a conservation easement (Q22a):
+
+-   **Easement:** likely to do a conservation easement, regardless of interest in a habitat lease.
+-   **Habitat lease only:** very or somewhat interested in a habitat lease, and not likely to do a conservation easement.
+-   **Habitat lease curious:** slightly interested in a habitat lease, and not likely to do a conservation easement.
+-   **Habitat lease unsure:** don't know enough to say whether they're interested in a habitat lease, and not likely to do a conservation easement.
+-   **Uninterested:** not at all interested in a habitat lease, and not likely to do a conservation easement.
+
+The easement group is the reference level in the model.
+
+```{r}
+#| label: create-response-categories
+
+data_with_response_categories <- data_new_vars |>
+  filter(
+    !is.na(interest.habitatLease.q14.cat3),
+    !is.na(action.conservationEasement.q22a.cat2)
+    ) |>
+  # Sort by interest in a habitat lease, as in our original analysis, so that the rows of the model data are in the same order
+  arrange(interest.habitatLease.q14.cat3) |>
+  mutate(
+    response = case_when(
+      # Easement: likely to do an easement (regardless of lease interest)
+      action.conservationEasement.q22a.cat2 == "Likely" ~ "Easement",
+
+      # Habitat lease only: very or somewhat interested in a lease AND not likely to do an easement
+      interest.habitatLease.q14 %in% c("Very interested", "Somewhat interested") & action.conservationEasement.q22a.cat2 == "Not likely" ~ "Habitat lease only",
+
+      # Curious: slightly interested in a lease AND not likely to do an easement
+      interest.habitatLease.q14 == "Slightly interested" & action.conservationEasement.q22a.cat2 == "Not likely" ~ "Habitat lease curious",
+
+      # Unsure: interest in a habitat lease is ambiguous AND not likely to do an easement
+      interest.habitatLease.q14.cat3 == "Don't know" & action.conservationEasement.q22a.cat2 == "Not likely" ~ "Habitat lease unsure",
+
+      # Uninterested: not interested in a lease AND not likely to do an easement
+      interest.habitatLease.q14.cat3 == "Not interested" & action.conservationEasement.q22a.cat2 == "Not likely" ~ "Uninterested",
+
+      TRUE ~ NA_character_
+    ),
+    response.fct = factor(response, levels = c("Easement", "Habitat lease only", "Habitat lease curious", "Habitat lease unsure", "Uninterested")),
+    response.num = as.numeric(response.fct)
+  )
+
+# Create named vector of categories (names are the response numbers, values are the interest groups) ----
+vec_pairs_response <- setNames(
+  levels(data_with_response_categories$response.fct),
+  seq_along(levels(data_with_response_categories$response.fct))
+)
+```
+
+## Table of survey question responses & response categories
+
+```{r}
+#| label: table-response-categories
+
+table_response_categories <- data_with_response_categories |>
+  distinct(
+    interest.habitatLease.q14.cat3,
+    action.conservationEasement.q22a.cat2,
+    response
+  ) |>
+  rename(
+    `Interest in habitat lease` = interest.habitatLease.q14.cat3,
+    `Likelihood of using a conservation easement` = action.conservationEasement.q22a.cat2,
+    `Response category` = response
+  )
+
+kbl(table_response_categories, format = "html", escape = F) |>
+  kable_paper(bootstrap_options = "striped")
+```
+
+# Select covariates
+
+```{r}
+#| label: select-covariates
+
+# Vectors of covariates ----
+## All covariates ----
+covs <- table_covs |>
+  distinct(column.name) |>
+  pull(column.name)
+
+## Continuous covariates ----
+covs_continuous <- table_covs |>
+  filter(type == "continuous") |>
+  distinct(column.name) |>
+  pull(column.name)
+
+## Binary covariates ----
+covs_binary <- table_covs |>
+  filter(type == "binary") |>
+  distinct(column.name) |>
+  pull(column.name)
+
+# Select the response variable, focal covariates, and state and county ----
+data_for_model <- data_with_response_categories |>
+  dplyr::select(
+    response.num,
+    any_of(covs),
+    state_county
+    )
+```
+
+# Format covariate data
+
+Landowners with a missing answer for any covariate are dropped. Continuous covariates are standardized (mean of 0, standard deviation of 1) for the model.
+
+```{r}
+#| label: data-format
+
+# Original data (used for plotting) ----
+data_for_model_original <- data_for_model |>
+  mutate(
+    response.num = relevel(as.factor(response.num), ref = "1"),
+    politicalView.q32.cat3 = factor(politicalView.q32.cat3, levels = c("Conservative", "Moderate", "Liberal")),
+    state_county = as.factor(state_county),
+    across(all_of(covs_binary), ~ factor(.x, levels = c(0, 1), labels = c("0", "1")))
+    ) |>
+  drop_na()
+
+# Standardized data (used for modeling) ----
+data_for_model_scaled <- data_for_model_original |>
+  mutate(
+    across(all_of(covs_continuous), ~ as.numeric(scale(.x)))
+    )
+```
+
+## Table of response categories sample sizes
+
+```{r}
+#| label: table-sample-sizes-response-categories
+
+table_response_categories_sample_size <- data_for_model_original |>
+  mutate(response.num = vec_pairs_response[as.character(response.num)]) |>
+  tabyl(response.num) |>
+  rename(
+    Response = response.num,
+    N        = n,
+    Percent  = percent
+  ) |>
+  mutate(
+    Percent = round((Percent * 100), 2)
+  )
+
+kbl(table_response_categories_sample_size, format = "html", escape = F) |>
+  kable_paper(bootstrap_options = "striped")
+```
+
+# Model prechecks
+
+## Pairwise correlations
+
+### Continuous covariates
+
+```{r}
+#| label: tbl-check-correlations-continuous
+#| tbl-cap: "Pearson's correlation coefficients for continuous covariates in the multinomial regression."
+
+cor_continuous_covariates <- data_for_model_original |>
+  dplyr::select(all_of(covs_continuous)) |>
+  cor()
+
+cor_continuous_covariates |>
+  kbl(format = "html", digits = 2) |>
+  kable_paper(bootstrap_options = "striped")
+```
+
+### Categorical covariates
+
+```{r}
+#| label: fig-check-correlations-categorical
+#| fig-cap: "Cramer's V for categorical covariates in the multinomial regression."
+
+# Categorical and binary covariates ----
+covs_noncontinuous <- table_covs |>
+  filter(type %in% c("categorical", "binary")) |>
+  distinct(column.name) |>
+  pull(column.name)
+
+# Calculate and plot Cramer's V ----
+cramer_results_list <- calculate.and.plot.cramers.v(
+  data = data_for_model_original,
+  covariate_vector = covs_noncontinuous,
+  threshold = 0.6 # matches the exclusion rule stated in the manuscript Methods (Cramér's V > 0.6)
+)
+
+print(cramer_results_list$plot_heatmap)
+```
+
+## Multicollinearity
+
+```{r}
+#| label: check-multicollinearity
+
+# state_county is excluded because it's a group-level effect in the model, not a fixed-effect covariate
+data_vif <- data_for_model_original |>
+  dplyr::select(-c(response.num, state_county)) |>
+  mutate(row = row_number())
+vif_model <- lm(row ~ ., data = data_vif)
+
+# Calculate VIF (for continuous and dummy/factor variables GVIF is returned)
+vif_values <- vif(vif_model)
+
+print(vif_values)
+
+# Check if there are any high VIF / GVIF values
+# When a GVIF matrix is returned, use the squared adjusted GVIF, (GVIF^(1/(2*Df)))^2, which is on the same scale as VIF and comparable across Df (the Df column itself is excluded)
+vif_check <- if (is.matrix(vif_values)) vif_values[, "GVIF^(1/(2*Df))"]^2 else vif_values
+threshold_vif <- 3
+
+# Check if the maximum VIF/GVIF value is less than the threshold
+if (max(vif_check) < threshold_vif) {
+  print(
+    paste0("✅ All VIF/GVIF values are OK (Max VIF < ",  threshold_vif, ").")
+    )
+} else {
+  print(
+    paste0("🛑 Check variables! At least one VIF/GVIF value is ", threshold_vif, " or higher.")
+  )
+}
+```
+
+# Save data for model
+
+```{r}
+#| label: data-bundle-save
+
+save(
+  table_covs,              # Covariates included in the analysis
+  vec_pairs_response,      # Matches response categories with response numbers
+  data_for_model_scaled,   # For modeling
+  data_for_model_original, # For plotting
+  file = file.path(paths$data, name_data_for_model)
+)
+```

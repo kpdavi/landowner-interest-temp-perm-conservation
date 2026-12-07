@@ -1,0 +1,148 @@
+---
+title: "Figure 2: odds ratios from the multinomial logistic regression model"
+---
+
+This script creates Figure 2 of the manuscript: the posterior mean and 80% and 95% credible intervals of the odds ratio of each covariate, for each non-reference interest group.
+
+# Load required packages
+
+```{r}
+#| label: required-packages
+pacman::p_load(
+  here,      # for reproducible working directory
+  tidyverse, # for data wrangling
+  posterior  # for extracting posterior draws
+  )
+```
+
+# Set global variables and project options
+
+```{r}
+#| label: set-global-variables-project-options
+
+# Global variables ----
+source(here("scripts", "00_setup.R"))
+
+# Don't report numbers using scientific notation
+options(scipen = 999)
+```
+
+# Import model outputs
+
+```{r}
+#| label: import-model-outputs
+
+# Coefficient summaries (log-odds scale) ----
+coeffs_log_odds <- read.csv(file.path(paths$model, "coefficients_formatted.csv"), header = TRUE)
+
+# Fitted model (for the posterior draws) and interest group names ----
+load(file.path(paths$model, "output_multinomial_regression.RData"))
+```
+
+# Calculate odds ratios
+
+Each posterior draw of a coefficient is exponentiated and then summarized, because the mean of the odds ratios isn't the exponentiated mean of the log-odds (the credible interval limits are the same either way). The intercepts are baseline odds rather than odds ratios, so they are reported in the coefficient table in Appendix S7 instead of this figure.
+
+```{r}
+#| label: calculate-odds-ratios
+
+# Odds ratios relative to the easement (reference) group ----
+odds_ratios <- as_draws_df(model_full) |>
+  as.data.frame() |>
+  dplyr::select(starts_with("b_mu")) |>
+  pivot_longer(everything(), names_to = "term", values_to = "log_odds") |>
+  separate(term, into = c("prefix", "mu", "covariate"), sep = "_", extra = "merge") |>
+  mutate(
+    response = unname(vec_pairs_response[sub("mu", "", mu)]),
+    odds_ratio = exp(log_odds)
+  ) |>
+  filter(covariate != "Intercept") |>
+  group_by(response, covariate) |>
+  summarise(
+    mean = mean(odds_ratio),
+    lower.95 = quantile(odds_ratio, 0.025),
+    upper.95 = quantile(odds_ratio, 0.975),
+    lower.80 = quantile(odds_ratio, 0.10),
+    upper.80 = quantile(odds_ratio, 0.90),
+    .groups = "drop"
+  )
+
+# Add the covariate names, pd, and support from the log-odds summary ----
+## pd is the same on both scales: the share of draws above 0 on the log-odds scale is the share above 1 as odds ratios
+coeffs <- odds_ratios |>
+  inner_join(
+    coeffs_log_odds |> dplyr::select(response, covariate, covariate.name, pd, sig),
+    by = c("response", "covariate")
+  )
+stopifnot(nrow(coeffs) == nrow(odds_ratios))
+
+write.csv(coeffs, file.path(paths$model, "odds_ratios_formatted.csv"), row.names = FALSE)
+```
+
+# Format for plotting
+
+```{r}
+#| label: format-for-plotting
+
+coeffs_formatted <- coeffs |>
+  mutate(
+    covariate.name = if_else(
+      covariate.name == "Interaction: income ag and positive USDA",
+      "Income from agriculture (%) ×\npositive interaction with USDA",
+      covariate.name
+      )
+  )
+
+# Order of the covariates on the y-axis: by their odds ratio for the habitat lease-only group ----
+order_y_axis <- coeffs_formatted |>
+  filter(response == "Habitat lease only") |>
+  arrange(desc(mean)) |>
+  pull(covariate.name)
+
+coeffs_formatted <- coeffs_formatted |>
+  mutate(
+    covariate.name = factor(covariate.name, levels = order_y_axis),
+    response = factor(response, levels = c("Habitat lease only", "Habitat lease curious", "Habitat lease unsure", "Uninterested")),
+    sig = as.factor(sig)
+  )
+```
+
+# Plot and save Figure 2
+
+Black points and lines are coefficients with pd \> 0.90; gray points and lines are coefficients with pd $\leq$ 0.90.
+
+```{r}
+#| label: plot-fig2
+
+fig2 <- ggplot(coeffs_formatted, aes(x = mean, y = covariate.name, color = sig)) +
+  # 80% (thick) and 95% (thin) credible intervals
+  geom_errorbar(aes(xmin = lower.80, xmax = upper.80), linewidth = 1.5, width = 0) +
+  geom_errorbar(aes(xmin = lower.95, xmax = upper.95), linewidth = 0.5, width = 0) +
+  # Posterior mean
+  geom_point(size = 3) +
+  # Odds ratio of 1 (no difference from the easement group)
+  geom_vline(xintercept = 1, linetype = "dashed", color = "gray50") +
+  facet_wrap(vars(response), scales = "free_x", ncol = 2) +
+  # Log scale, so odds ratios above and below 1 (e.g., 2 and 0.5) are equally far from the reference line
+  scale_x_log10(breaks = c(0.1, 0.25, 0.5, 1, 2, 4), labels = c("0.1", "0.25", "0.5", "1", "2", "4")) +
+  scale_color_manual(values = c("gray50", "black")) +
+  labs(x = "Odds ratio", y = "") +
+  theme_bw(base_size = 14) +
+  theme(
+    strip.text = element_text(size = 14, face = "bold"),
+    legend.position = "none",
+    axis.text = element_text(size = 12),
+    axis.title = element_text(size = 14)
+  )
+
+fig2
+
+ggsave(
+  file.path(paths$figures, "fig02.png"),
+  fig2,
+  width = 9,
+  height = 8,
+  units = "in",
+  dpi = 600
+  )
+```

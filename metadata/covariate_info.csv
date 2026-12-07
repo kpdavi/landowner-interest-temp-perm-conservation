@@ -1,0 +1,9 @@
+column.name,type,covariate,covariate.name,covariate.name.var
+income.Ag.q34,continuous,income.Ag.q34,Income from agriculture (%),Income from agriculture
+age.q30,continuous,age.q30,Age,Age
+politicalView.q32.cat3,categorical,politicalView.q32.cat3Moderate,Moderate,Political affiliation
+politicalView.q32.cat3,categorical,politicalView.q32.cat3Liberal,Liberal,Political affiliation
+trust.federal,binary,trust.federal1,Trusts federal agencies,Trusts federal agencies
+trust.stateLocal,binary,trust.stateLocal1,Trusts state / local agencies,Trusts state / local agencies
+trust.nonprofitLandtrust,binary,trust.nonprofitLandtrust1,Trusts non profits / land trusts,Trusts non profits / land trusts
+interact.usda.pos,binary,interact.usda.pos1,Positive interaction with USDA,Positive interaction with USDA

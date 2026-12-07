@@ -1,0 +1,180 @@
+---
+title: "Format landowner survey data and summarize interest in habitat leases and conservation easements"
+---
+
+This script prepares the survey data for analysis. It calculates age and the percentage of income from agriculture, groups the answers to some survey questions for the analyses, and creates Table 1 of the manuscript (interest in habitat leases versus likelihood of doing a conservation easement).
+
+The survey data (`data_survey.csv`, downloaded from Zenodo; see `data/README.md`) have one row per survey respondent and include only the survey questions used in the analyses. Answers to multiple-choice questions are stored as text (e.g., "Somewhat interested"), worded as they appear on the questionnaire (Appendix S1). The data have already been filtered to landowners who own at least 40 acres, because conservation easement-granting organizations generally won't hold an easement on less than 40 acres of land.
+
+# Load required packages
+
+```{r}
+#| label: required-packages
+pacman::p_load(
+  here,        # for reproducible working directory
+  tidyverse,   # for data wrangling
+  kableExtra,  # for tables with prettier formatting
+  summarytools # for exploratory data analysis
+  )
+```
+
+# Set global variables
+
+```{r}
+#| label: set-global-variables
+
+# Global variables ----
+source(here("scripts", "00_setup.R"))
+```
+
+# Import data
+
+```{r}
+#| label: import-data
+
+data_surv <- read.csv(file.path(paths$data, name_survey_data), header = TRUE)
+```
+
+# Identify focal variables
+
+The data columns used in analyses include:
+
+-   Response variables, used to define landowner interest groups
+    -   Q14: Interest in a habitat lease (`interest.habitatLease.q14`)
+    -   Q22a: Likely to participate in a conservation easement in the next 10 years (`action.conservationEasement.q22a`)
+-   Covariates
+    -   Q34: Percent of household income from non-agricultural sources (`income.nonAg.q34`), used to calculate the percent of income from agriculture.
+    -   Q32: Political orientation (`politicalView.q32`)
+    -   Q30: Year born (`yearBorn.q30`), used to calculate age
+    -   Q19a-g: Interactions with seven agencies / organizations (`interact.` columns)
+    -   Q20a-g: Trust in the same seven agencies / organizations (`trust.` columns)
+    -   State and county (`state_county`), a group-level effect in the model. To protect landowners' privacy, each state and county combination is replaced with a random two-letter code.
+
+# Prepare data
+
+## Calculate age and percent of income from agriculture
+
+```{r}
+#| label: calculate-age-income
+
+data_calc <- data_surv |>
+  mutate(
+    # Percent of income from agriculture ----
+    income.Ag.q34 = 100 - income.nonAg.q34,
+
+    # Age ----
+    age.q30 = 2025 - yearBorn.q30
+  )
+```
+
+## Group survey answers for the analyses
+
+Answers to three survey questions are grouped into fewer categories. Each grouped version has the name of the survey question plus `.cat` and the number of groups (e.g., `politicalView.q32.cat3`).
+
+-   Interest in a habitat lease (Q14), in three groups: interested (very, somewhat, or slightly interested), not interested, and don't know. Landowners who know they are not eligible are not grouped (`NA`).
+-   Likelihood of doing a conservation easement (Q22a), in two groups: likely (somewhat likely, very likely, or plan to but not in the next 10 years) and not likely. Landowners who answered that it is not applicable to their land are not grouped (`NA`).
+-   Political view (Q32), in three groups: conservative (very or somewhat conservative), moderate, and liberal (very or somewhat liberal).
+
+```{r}
+#| label: group-survey-answers
+
+data_form <- data_calc |>
+  mutate(
+    # Interest in a habitat lease ----
+    interest.habitatLease.q14.cat3 = case_when(
+      interest.habitatLease.q14 %in% c("Very interested", "Somewhat interested", "Slightly interested") ~ "Interested",
+      interest.habitatLease.q14 == "Not at all interested" ~ "Not interested",
+      interest.habitatLease.q14 == "I don't know enough to say" ~ "Don't know",
+      TRUE ~ NA_character_
+      ),
+
+    # Likelihood of doing a conservation easement ----
+    action.conservationEasement.q22a.cat2 = case_when(
+      action.conservationEasement.q22a == "Not at all likely" ~ "Not likely",
+      action.conservationEasement.q22a %in% c("Somewhat likely", "Very likely", "I plan to do this but not in the next 10 years") ~ "Likely",
+      TRUE ~ NA_character_
+      ),
+
+    # Political view ----
+    politicalView.q32.cat3 = case_when(
+      politicalView.q32 %in% c("Very conservative", "Somewhat conservative") ~ "Conservative",
+      politicalView.q32 == "Moderate" ~ "Moderate",
+      politicalView.q32 %in% c("Somewhat liberal", "Very liberal") ~ "Liberal",
+      TRUE ~ NA_character_
+      )
+  )
+```
+
+# Create tables of interest in habitat leases and conservation easements
+
+Two tables count landowners by their interest in a habitat lease and their likelihood of doing a conservation easement:
+
+1. Table 1 of the manuscript, with the answers grouped. Landowners who were slightly interested in a habitat lease have their own column, because they form their own interest group (habitat lease curious) in the model.
+2. The full cross-tab of every answer to both questions, before grouping, for the supplement.
+
+Both tables include only landowners who answered both questions with an answer that could be grouped (i.e., not "I know I am not eligible for this program" or "Not applicable to my land or operation").
+
+```{r}
+#| label: tables-interest-conservation-easements-habitat-leases
+
+# Restrict dataset to landowners who answered the survey questions about interest in habitat leases and likelihood of implementing a conservation easement
+data_hl_ce <- data_form |>
+  drop_na(
+    interest.habitatLease.q14.cat3,
+    action.conservationEasement.q22a.cat2
+  )
+
+# Table 1 ----
+table1_counts <- data_hl_ce |>
+  mutate(
+    `Likely to do a conservation easement` = recode(
+      action.conservationEasement.q22a.cat2,
+      "Likely" = "Yes",
+      "Not likely" = "No"
+    ),
+    `Interested in a habitat lease` = case_when(
+      interest.habitatLease.q14 %in% c("Very interested", "Somewhat interested") ~ "Yes",
+      interest.habitatLease.q14 == "Slightly interested" ~ "Slightly",
+      interest.habitatLease.q14 == "I don't know enough to say" ~ "Don't know",
+      interest.habitatLease.q14 == "Not at all interested" ~ "No"
+    )
+  ) |>
+  count(
+    `Likely to do a conservation easement`,
+    `Interested in a habitat lease`
+  )
+
+kbl(table1_counts, format = "html", escape = F) |>
+  kable_paper(bootstrap_options = "striped")
+
+# Full cross-tab of answers to both questions, for the supplement ----
+table_response_crosstab_full <- data_hl_ce |>
+  count(
+    `Likely to do a conservation easement` = action.conservationEasement.q22a,
+    `Interested in a habitat lease` = interest.habitatLease.q14
+  )
+
+kbl(table_response_crosstab_full, format = "html", escape = F) |>
+  kable_paper(bootstrap_options = "striped")
+```
+
+## Save tables
+
+```{r}
+#| label: save-tables-interest-conservation-easements-habitat-leases
+
+write.csv(table1_counts, file.path(paths$tables, "table1_counts.csv"), row.names = FALSE)
+write.csv(table_response_crosstab_full, file.path(paths$tables, "table_response_crosstab_full.csv"), row.names = FALSE)
+```
+
+# Save formatted data
+
+```{r}
+#| label: save-formatted-data
+
+write.csv(
+  data_form,
+  file.path(paths$data, name_survey_formatted),
+  row.names = FALSE
+  )
+```

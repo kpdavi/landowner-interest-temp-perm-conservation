@@ -1,0 +1,270 @@
+---
+title: "Fit multinomial logistic regression model"
+---
+
+This script fits the multinomial logistic regression model of landowner interest groups in the Bayesian framework, checks convergence and model fit (posterior predictive checks), and summarizes the coefficients. The methods are described in the manuscript, and the posterior predictive checks in Appendix S6.
+
+Results from this script vary slightly from those reported in the manuscript. In the public data, each state and county combination is replaced with a random code, so the levels of the state and county group-level effect are in a different order than in our original analysis. The data and random seed are otherwise the same, but the different order changes the sampler's random draws. As a result, some posterior means and credible intervals from this script differ slightly from those reported in the manuscript in the second decimal place. These differences don't change which coefficients are supported (probability of direction \> 0.90).
+
+# Load required packages
+
+```{r}
+#| label: required-packages
+pacman::p_load(
+  here,       # for reproducible working directory
+  tidyverse,  # for data wrangling
+  brms,       # for fitting the multinomial logistic regression model
+  tidybayes,  # for formatting output from model fit using brms
+  bayesplot,  # for trace plots and posterior predictive checks
+  bayestestR, # for probability of direction function
+  kableExtra  # for tables with prettier formatting
+  )
+```
+
+# Set global variables and create functions
+
+```{r}
+#| label: set-global-variables-create-functions
+
+# Global variables ----
+source(here("scripts", "00_setup.R"))
+
+# Don't report numbers using scientific notation
+options(scipen = 999)
+
+# Functions ----
+## Test statistics for the posterior predictive checks: the smallest and largest number of landowners in any interest group
+T_min_count <- function(y) {
+  min(table(factor(y, levels = y_numeric_labels)))
+}
+T_max_count <- function(y) {
+  max(table(factor(y, levels = y_numeric_labels)))
+}
+```
+
+# Import data
+
+```{r}
+#| label: import-data
+
+load(file.path(paths$data, name_data_for_model))
+```
+
+# Fit model
+
+## Define model formula
+
+```{r}
+#| label: define-model-formula
+
+brms_formula <- bf(
+  response.num ~
+    income.Ag.q34 +
+    age.q30 +
+    politicalView.q32.cat3 +
+    trust.federal +
+    trust.stateLocal +
+    trust.nonprofitLandtrust +
+    interact.usda.pos +
+    income.Ag.q34 * interact.usda.pos +
+    (1 | state_county)
+)
+```
+
+## Set sampling configuration
+
+```{r}
+#| label: set-sampling-configuration
+
+config_sampling <- list(
+  chains = 4,
+  iter = 2000,
+  warmup = 1000,
+  cores = 4,
+  seed = 4567
+)
+```
+
+## Fit model
+
+```{r}
+#| label: fit-model
+
+model_full <- brm(
+  formula = brms_formula,
+  data = data_for_model_scaled,
+  family = categorical(refcat = "1"), # multinomial logit model, with the easement group as the reference
+  prior = c(
+    set_prior("logistic(0, 1)", class = "b", dpar = c("mu2", "mu3", "mu4", "mu5")),
+    set_prior("logistic(0, 1)", class = "Intercept", dpar = c("mu2", "mu3", "mu4", "mu5"))
+  ),
+  chains = config_sampling$chains,
+  iter = config_sampling$iter,
+  warmup = config_sampling$warmup,
+  cores = config_sampling$cores,
+  seed = config_sampling$seed,
+  control = list(adapt_delta = 0.95)
+)
+
+# Save the model ----
+save(
+  model_full,
+  brms_formula,
+  config_sampling,
+  data_for_model_scaled,
+  vec_pairs_response,
+  file = file.path(paths$model, "output_multinomial_regression.RData")
+)
+```
+
+## Check convergence
+
+The Gelman-Rubin statistic ($\widehat{R}$) should be $\leq$ 1.1 for every parameter.
+
+```{r}
+#| label: check-convergence
+
+# R-hat and effective sample sizes for every parameter ----
+summary_draws <- summarise_draws(model_full)
+
+tibble(
+  `Largest R-hat` = max(summary_draws$rhat, na.rm = TRUE),
+  `Smallest bulk effective sample size` = min(summary_draws$ess_bulk, na.rm = TRUE),
+  `Smallest tail effective sample size` = min(summary_draws$ess_tail, na.rm = TRUE)
+) |>
+  kbl(format = "html", digits = 3) |>
+  kable_paper(bootstrap_options = "striped")
+
+# Trace plots of every parameter, saved to a PDF ----
+color_scheme_set("viridis")
+plot_list <- plot(model_full, plot = FALSE)
+pdf(
+  file = file.path(paths$model, "plot_trace_multinomial_regression.pdf"),
+  onefile = TRUE,
+  width = 8,
+  height = 11
+  )
+for (i in seq_along(plot_list)) {
+  print(plot_list[[i]])
+  }
+invisible(dev.off())
+```
+
+# Conduct posterior predictive checks
+
+```{r}
+#| label: posterior-predictive-checks
+
+# Set color scheme ----
+color_scheme_set("mix-pink-blue")
+
+# Posterior predictive draws (a matrix: rows = posterior draws, columns = landowners) ----
+## posterior_predict() simulates responses at random; setting the seed makes the simulations the same every time this script is run
+set.seed(config_sampling$seed)
+y_rep <- posterior_predict(model_full)
+
+# Observed interest group of each landowner ----
+y_numeric <- as.numeric(data_for_model_scaled$response.num)
+y_numeric_labels <- sort(unique(y_numeric))
+
+# Plots ----
+## Number of landowners in each interest group ----
+ppc_bars(y = y_numeric, yrep = y_rep) +
+  theme_bw() +
+  labs(title = "Bar chart")
+
+## Smallest number of landowners in any interest group ----
+ppc_stat(y = y_numeric, yrep = y_rep, stat = T_min_count) +
+  theme_bw() +
+  labs(title = "Minimum count")
+
+## Largest number of landowners in any interest group ----
+ppc_stat(y = y_numeric, yrep = y_rep, stat = T_max_count) +
+  theme_bw() +
+  labs(title = "Maximum count")
+
+# Bayesian p values: proportion of simulated datasets with a larger statistic than the observed data ----
+p_values <- tibble(
+  type = c("count_min", "count_max"),
+  value = c(
+    round(mean(apply(y_rep, 1, T_min_count) > T_min_count(y_numeric)), 2),
+    round(mean(apply(y_rep, 1, T_max_count) > T_max_count(y_numeric)), 2)
+  )
+)
+
+p_values |>
+  rename(Statistic = type, `Bayesian p value` = value) |>
+  kbl(format = "html") |>
+  kable_paper(bootstrap_options = "striped")
+```
+
+## Save posterior predictive checks
+
+```{r}
+#| label: save-ppc
+
+write.csv(p_values, file.path(paths$model, "ppc_pvalues.csv"), row.names = FALSE)
+
+save(
+  y_rep, y_numeric, y_numeric_labels,
+  file = file.path(paths$model, "ppc_observed_simulated_data.RData")
+)
+```
+
+# Summarize coefficients
+
+Posterior mean, 80% and 95% credible intervals, and probability of direction (pd) of each coefficient, for each non-reference interest group. Coefficients with pd \> 0.90 are marked as supported (`sig` = 1).
+
+```{r}
+#| label: summarize-coefficients
+
+# Readable names for the interest groups and covariates ----
+## Non-reference interest groups, named by the model's term for each (mu2 to mu5)
+vec_nonreference <- vec_pairs_response[names(vec_pairs_response) %in% c("2", "3", "4", "5")]
+mu_to_label_map <- setNames(vec_nonreference, paste0("mu", names(vec_nonreference)))
+
+## Order of the interest groups
+response_order <- c("Habitat lease only", "Habitat lease curious", "Habitat lease unsure", "Uninterested")
+
+## Covariate names, plus the interaction and intercept
+model_covariates <- table_covs |>
+  dplyr::select(covariate, covariate.name) |>
+  add_row(covariate = "income.Ag.q34:interact.usda.pos1", covariate.name = "Interaction: income ag and positive USDA") |>
+  add_row(covariate = "Intercept", covariate.name = "Intercept")
+
+# Summarize the posterior draws of each coefficient ----
+coeffs <- model_full |>
+  tidy_draws() |>
+  # Fixed effects (columns starting with "b_")
+  dplyr::select(starts_with("b_")) |>
+  pivot_longer(cols = everything(), names_to = "term", values_to = "estimate") |>
+  # Separate each term into the interest group (muX) and covariate
+  separate(term, into = c("prefix", "response", "covariate"), sep = "_", extra = "merge") |>
+  mutate(response = factor(mu_to_label_map[response], levels = response_order)) |>
+  left_join(model_covariates, by = "covariate") |>
+  group_by(response, covariate, covariate.name) |>
+  summarise(
+    p_direction(estimate),
+    mean = mean(estimate),
+    lower.95 = quantile(estimate, 0.025),
+    upper.95 = quantile(estimate, 0.975),
+    lower.80 = quantile(estimate, 0.10),
+    upper.80 = quantile(estimate, 0.90),
+    .groups = "drop"
+  ) |>
+  mutate(sig = as.factor(if_else(pd > 0.9, 1, 0)))
+
+coeffs |>
+  dplyr::select(-covariate) |>
+  rename(`Interest group` = response, Covariate = covariate.name, `Mean` = mean) |>
+  kbl(format = "html", digits = 2) |>
+  kable_paper(bootstrap_options = "striped")
+```
+
+## Save coefficients
+
+```{r}
+#| label: save-coefficients
+
+write.csv(coeffs, file.path(paths$model, "coefficients_formatted.csv"), row.names = FALSE)
+```

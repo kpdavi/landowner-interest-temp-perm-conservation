@@ -1,0 +1,286 @@
+---
+title: "Factor analysis of trust in and interactions with agencies / organizations"
+---
+
+This script runs the exploratory factor analyses of the survey questions about trust in (Q20) and interactions with (Q19) seven agencies / organizations, which we used to condense those questions into fewer covariates for our models. The methods and results are described in the Methods section of the manuscript and in Appendix S3. The new covariates created on the basis of the EFA findings are created in `03_data_create_model_variables.qmd`.
+
+# Load required packages
+
+```{r}
+#| label: required-packages
+pacman::p_load(
+  here,         # for reproducible working directory
+  tidyverse,    # for data wrangling
+  psych,        # for exploratory factor analysis
+  GPArotation,  # for the oblimin rotation in the factor analysis (used by psych)
+  parameters,   # for formatting factor analysis results
+  kableExtra,   # for tables with prettier formatting
+  ltm           # for calculating Cronbach's alpha
+  )
+```
+
+# Set global variables and create functions
+
+```{r}
+#| label: set-global-variables-create-functions
+
+# Global variables ----
+source(here("scripts", "00_setup.R"))
+
+# Answers to the trust question (Q20), in the order on the questionnaire (Appendix S1) ----
+## Used to convert each trust answer to its position on the scale (1 = Strongly distrust to 5 = Strongly trust)
+answers_trustQ20 <- c(
+  "Strongly distrust",
+  "Distrust",
+  "Neither distrust nor trust",
+  "Trust",
+  "Strongly trust"
+  )
+
+# Random seed ----
+## The bootstrap is split across processor cores by default, and the seed doesn't control the random numbers on those cores, so the bootstrap is run on one core.
+options(mc.cores = 1)
+set.seed(4567)
+
+# Functions ----
+## Format a correlation matrix for display: readable agency / organization names for the rows and columns, and values colored by strength of correlation
+format.correlation.table <- function(cor_matrix) {
+  # Readable agency / organization names (the rows and columns of a correlation matrix have the same names)
+  names_organizations <- case_when(
+    str_detect(colnames(cor_matrix), "usda") ~ "USDA",
+    str_detect(colnames(cor_matrix), "otherFed") ~ "Other federal",
+    str_detect(colnames(cor_matrix), "state") ~ "State Game and Fish",
+    str_detect(colnames(cor_matrix), "localAgency") ~ "Local agency",
+    str_detect(colnames(cor_matrix), "livestockAgAssoc") ~ "Livestock / Ag Association",
+    str_detect(colnames(cor_matrix), "landTrust") ~ "Land trust",
+    str_detect(colnames(cor_matrix), "nonprofit") ~ "Nonprofit"
+    )
+  dimnames(cor_matrix) <- list(names_organizations, names_organizations)
+
+  # Round, and color values by strength of correlation (red: > |0.7|; blue: |0.3| to |0.7|)
+  round(cor_matrix, 2) |>
+    as.data.frame() |>
+    mutate(across(everything(), ~ cell_spec(.x,
+                                            format = "html",
+                                            color = case_when(
+                                              abs(.x) > 0.7 ~ "red",
+                                              abs(.x) >= 0.3 ~ "blue",
+                                              TRUE ~ "black")
+                                            ))) |>
+    kbl(format = "html", escape = F) |>
+    kable_paper(bootstrap_options = "striped")
+}
+```
+
+# Import data
+
+```{r}
+#| label: import-data
+
+data_form <- read.csv(file.path(paths$data, name_survey_formatted), header = TRUE)
+```
+
+# Trust in agencies / organizations
+
+## Correlations
+
+```{r}
+#| label: trust-cor-polychoric
+
+# Convert trust answers to their position on the questionnaire's scale and drop NAs ----
+vars_trust_noNAs <- data_form |>
+  dplyr::select(starts_with("trust.")) |>
+  mutate(across(everything(), ~ as.numeric(factor(.x, levels = answers_trustQ20)))) |>
+  drop_na()
+
+# Polychoric correlation matrix (the answers are ordinal) ----
+cor_vars_trust <- psych::polychoric(vars_trust_noNAs)$rho
+```
+
+```{r}
+#| label: tbl-trust-correlation
+#| tbl-cap: "Polychoric correlations between trust in different agencies / organizations (survey question 20)."
+
+format.correlation.table(cor_vars_trust)
+```
+
+## Tests for the appropriateness of factor analysis
+
+```{r}
+#| label: trust-bartlett-kmo
+
+# Bartlett's test of sphericity ----
+psych::cortest.bartlett(cor_vars_trust, n = nrow(vars_trust_noNAs))
+
+# Kaiser-Meyer-Olkin test: Measure of Sampling Adequacy ----
+psych::KMO(cor_vars_trust)$MSA
+```
+
+## Number of factors
+
+```{r}
+#| label: trust-parallel-analysis
+
+# Parallel analysis ----
+parallel_trust <- psych::fa.parallel(vars_trust_noNAs, fa = "fa", fm = "minres", cor = "poly")
+```
+
+## Factor analysis
+
+The parallel analysis suggests `r parallel_trust$nfact` factors, but the `r parallel_trust$nfact`-factor model is overparameterized, so we used `r parallel_trust$nfact - 1` factors (Appendix S3).
+
+```{r}
+#| label: trust-efa
+
+# Sample size, and number of bootstrap resamples for the confidence intervals (twice the sample size) ----
+## Kolenikov & Bollen. 2012. https://doi.org/10.1177/0049124112442138
+sample_size <- as.numeric(nrow(vars_trust_noNAs))
+sample_size_doubled <- 2 * sample_size
+
+# Factor analysis ----
+fa_result_trust <- psych::fa(
+  cor_vars_trust,
+  nfactors = (parallel_trust$nfact-1),
+  n.obs = sample_size,
+  rotate = "oblimin",
+  scores = "regression",
+  fm = "ml",
+  n.iter = sample_size_doubled
+  )
+
+# Results, including loadings with bootstrapped confidence intervals, communalities, and model fit ----
+print(fa_result_trust, digits = 2, cutoff = 0.3, sort = TRUE)
+```
+
+```{r}
+#| label: tbl-trust-efa-results
+#| tbl-cap: "Factor loadings, communalities, and complexity from the trust factor analysis."
+
+# Formatted results (used for the factor analysis table in Appendix S3) ----
+table_fa_result_trust <- fa_result_trust |>
+  model_parameters(sort = TRUE, threshold = "max")
+
+kbl(table_fa_result_trust, format = "html", digits = 2) |>
+  kable_paper(bootstrap_options = "striped")
+```
+
+## Save factor analysis results
+
+```{r}
+#| label: save-fa-results
+
+save(
+  fa_result_trust,
+  table_fa_result_trust,
+  file = file.path(paths$factor_analysis, "fa_result_trust.RData")
+)
+```
+
+# Interactions with agencies / organizations
+
+## Correlations
+
+```{r}
+#| label: interact-cor-tetrachoric
+
+# Convert interaction answers to binary (1 = interacted and intend to again; 0 = any other answer) and drop NAs ----
+vars_interact_noNAs <- data_form |>
+  dplyr::select(starts_with("interact.")) |>
+  mutate(across(everything(), ~ if_else(.x == "Interacted and intend to again", 1, 0))) |>
+  drop_na()
+
+# Tetrachoric correlation matrix (the variables are binary) ----
+cor_vars_interact <- tetrachoric(vars_interact_noNAs)$rho
+```
+
+```{r}
+#| label: tbl-interact-correlation
+#| tbl-cap: "Tetrachoric correlations between positive interactions with different agencies / organizations (survey question 19)."
+
+format.correlation.table(cor_vars_interact)
+```
+
+## Tests for the appropriateness of factor analysis
+
+```{r}
+#| label: interact-bartlett-kmo
+
+# Bartlett's test of sphericity ----
+psych::cortest.bartlett(cor_vars_interact, n = nrow(vars_interact_noNAs))
+
+# Kaiser-Meyer-Olkin test: Measure of Sampling Adequacy ----
+psych::KMO(cor_vars_interact)$MSA
+```
+
+## Number of factors
+
+```{r}
+#| label: interact-parallel-analysis
+
+# Parallel analysis ----
+parallel_interact <- psych::fa.parallel(vars_interact_noNAs, fa = "fa", fm = "ml", cor = "tet")
+```
+
+## Factor analysis
+
+The factor structures were unstable, so we used a single binary variable for a positive interaction with USDA instead (see the Methods section of the manuscript).
+
+```{r}
+#| label: interact-efa
+
+# Factor analysis with the number of factors suggested by the parallel analysis ----
+fa_result_interact <- psych::fa(
+  cor_vars_interact,
+  nfactors = (parallel_interact$nfact),
+  fm = "ml",
+  rotate = "oblimin",
+  scores = "Bartlett"
+  )
+print(fa_result_interact$loadings, cutoff = 0.3)
+
+## Degrees of freedom (negative: the model is overfit) ----
+fa_result_interact$dof
+
+## Communalities ----
+fa_result_interact$communality
+
+# Factor analysis with two factors ----
+fa_result_interact_2fact <- psych::fa(
+  cor_vars_interact,
+  nfactors = 2,
+  fm = "ml",
+  rotate = "oblimin",
+  scores = "Bartlett"
+  )
+print(fa_result_interact_2fact$loadings, cutoff = 0.3)
+
+## Corrected root mean square residual (model fit) ----
+fa_result_interact_2fact$crms
+```
+
+# Cronbach's alpha for the trust variables
+
+```{r}
+#| label: calculate-cronbach-alpha
+
+# Trust survey questions in each new trust variable (one per factor) ----
+items_trust_variables <- list(
+  "Trust in federal agencies"         = c("trust.usda.q20a", "trust.otherFed.q20b"),
+  "Trust in state / local agencies"   = c("trust.state.q20c", "trust.localAgency.q20d", "trust.livestockAgAssoc.q20e"),
+  "Trust in land trusts / nonprofits" = c("trust.landTrust.q20f", "trust.nonprofit.q20g")
+)
+
+# Cronbach's alpha and its 95% confidence interval for each new trust variable ----
+table_alpha <- imap_dfr(items_trust_variables, function(items, name) {
+  alpha <- cronbach.alpha(vars_trust_noNAs[, items], standardized = FALSE, CI = TRUE)
+  tibble(
+    `Trust variable`   = name,
+    `Cronbach's alpha` = alpha$alpha,
+    `Lower 95% CI`     = alpha$ci[1],
+    `Upper 95% CI`     = alpha$ci[2]
+  )
+})
+
+kbl(table_alpha, format = "html", digits = 2) |>
+  kable_paper(bootstrap_options = "striped")
+```

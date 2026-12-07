@@ -53,3 +53,18 @@ rsconnect/
 src/*.o
 src/*.so
 src/*.dll
+
+# macOS
+.DS_Store
+
+# README preview (rendered by Quarto)
+README.html
+README_files/
+
+# Quarto
+/.quarto/
+**/*.quarto_ipynb
+
+# Survey data (downloaded from Zenodo; never committed)
+data/*.csv
+data/*.rda
