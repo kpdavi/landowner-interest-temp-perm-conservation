@@ -1,12 +1,14 @@
 # Code for: The importance of social interactions and trust in organizations on landowner interest in temporary versus permanent conservation programs
 
-This repository contains the code to reproduce the analyses, Table 1, and Figures 1–5 of the manuscript from our survey of private landowners in the northern Intermountain West, USA. The survey data are archived separately on Zenodo (see [Data](#data)).
+This repository contains the code to reproduce the analyses, Table 1, and Figures 1–5 of the manuscript.
+
+In 2023, we surveyed private landowners in the northern Intermountain West, USA, about their experiences with big game on their land and their interest in conservation programs. The survey data include the answers of the 991 landowners who responded to the survey, for the survey questions used in the analyses: interest in a habitat lease, likelihood of placing a conservation easement on their land, interactions with and trust in agencies and organizations, year born, political views, and the percent of household income from non-agricultural sources. The full questionnaire is in Appendix S1 of the manuscript's supplement. The survey data are archived separately on Zenodo (see [Data](#data)).
 
 ## Data
 
-Download `data_survey.csv` from the Zenodo data record [DOI to be added] and save it in the `data` folder (see `data/README.md`).
+Download `data_survey.csv` from the Zenodo data record ([https://doi.org/10.5281/zenodo.24944959](https://doi.org/10.5281/zenodo.24944959)) and save it in the `data` folder (see `data/README.md`).
 
-To protect landowners' privacy, each landowner's state and county are replaced with a single random two-letter code (`state_county`), and the data include only the survey questions used in the analyses.
+To protect landowners' privacy, each landowner's state and county are replaced with a single random two-letter code (`state_county`).
 
 ## Reproducing the analyses
 
