@@ -5,7 +5,7 @@ title: "Create the response variable and covariates, and check the covariates, f
 This script creates the data for the multinomial regression model:
 
 1. The trust and USDA interaction covariates, based on the factor analysis in `02_factor_analysis_trust_interactions.qmd`.
-2. The response variable: each landowner's interest group (e.g., interested in a habitat lease only).
+2. The response variable: each landowner's interest group (e.g., interested in a habitat lease but not an easement).
 3. The complete dataset for the model, with the response variable and covariates, and checks for correlations and multicollinearity in the covariates.
 
 # Load required packages
@@ -77,7 +77,7 @@ data_new_vars <- data_form |>
 Each landowner is placed in one of five interest groups, based on their interest in a habitat lease (Q14) and their likelihood of doing a conservation easement (Q22a):
 
 -   **Easement:** likely to do a conservation easement, regardless of interest in a habitat lease.
--   **Habitat lease only:** very or somewhat interested in a habitat lease, and not likely to do a conservation easement.
+-   **Habitat lease interested:** very or somewhat interested in a habitat lease, and not likely to do a conservation easement.
 -   **Habitat lease curious:** slightly interested in a habitat lease, and not likely to do a conservation easement.
 -   **Habitat lease unsure:** don't know enough to say whether they're interested in a habitat lease, and not likely to do a conservation easement.
 -   **Uninterested:** not at all interested in a habitat lease, and not likely to do a conservation easement.
@@ -99,8 +99,8 @@ data_with_response_categories <- data_new_vars |>
       # Easement: likely to do an easement (regardless of lease interest)
       action.conservationEasement.q22a.cat2 == "Likely" ~ "Easement",
 
-      # Habitat lease only: very or somewhat interested in a lease AND not likely to do an easement
-      interest.habitatLease.q14 %in% c("Very interested", "Somewhat interested") & action.conservationEasement.q22a.cat2 == "Not likely" ~ "Habitat lease only",
+      # Habitat lease interested: very or somewhat interested in a lease AND not likely to do an easement
+      interest.habitatLease.q14 %in% c("Very interested", "Somewhat interested") & action.conservationEasement.q22a.cat2 == "Not likely" ~ "Habitat lease interested",
 
       # Curious: slightly interested in a lease AND not likely to do an easement
       interest.habitatLease.q14 == "Slightly interested" & action.conservationEasement.q22a.cat2 == "Not likely" ~ "Habitat lease curious",
@@ -113,7 +113,7 @@ data_with_response_categories <- data_new_vars |>
 
       TRUE ~ NA_character_
     ),
-    response.fct = factor(response, levels = c("Easement", "Habitat lease only", "Habitat lease curious", "Habitat lease unsure", "Uninterested")),
+    response.fct = factor(response, levels = c("Easement", "Habitat lease interested", "Habitat lease curious", "Habitat lease unsure", "Uninterested")),
     response.num = as.numeric(response.fct)
   )
 

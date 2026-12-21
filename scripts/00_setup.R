@@ -29,10 +29,11 @@ name_survey_formatted <- "data_survey_formatted.csv" # output of 00_processing/0
 name_data_for_model   <- "data_for_model.rda"        # output of 00_processing/03_data_create_model_variables.qmd
 
 # Color palette for interest groups (used in the figures) ----
+# Colorblind-safe: Paul Tol's vibrant colors, with his muted indigo for easement, so the groups run red to indigo from uninterested to easement
 palette_interest_groups <- c(
-  "Easement"              = "#0077BB",
-  "Habitat lease only"    = "#33BBEE",
-  "Habitat lease curious" = "#009988",
-  "Habitat lease unsure"  = "#EE7733",
-  "Uninterested"          = "#CC3311"
+  "Easement"                 = "#332288",
+  "Habitat lease interested" = "#33BBEE",
+  "Habitat lease curious"    = "#009988",
+  "Habitat lease unsure"     = "#EE7733",
+  "Uninterested"             = "#CC3311"
 )

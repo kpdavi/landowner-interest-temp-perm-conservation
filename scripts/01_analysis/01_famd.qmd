@@ -139,9 +139,9 @@ grid.arrange(
 ```{r}
 #| label: plot-variables
 
-# Variables on the first two dimensions, with the interest group (supplementary variable) added in purple ----
+# Variables on the first two dimensions, with the interest group (supplementary variable) added in dark yellow ----
 fviz_famd_var(res_famd, repel = TRUE) |>
-  fviz_add(res_famd$var$coord.sup, color = "darkorchid", repel = TRUE)
+  fviz_add(res_famd$var$coord.sup, color = "#B8860B", repel = TRUE)
 ```
 
 In the contribution plots below, the red dashed line is the contribution each variable would make if all variables contributed equally (100% divided by the number of variables).

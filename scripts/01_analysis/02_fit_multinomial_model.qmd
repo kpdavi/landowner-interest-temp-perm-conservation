@@ -224,7 +224,7 @@ vec_nonreference <- vec_pairs_response[names(vec_pairs_response) %in% c("2", "3"
 mu_to_label_map <- setNames(vec_nonreference, paste0("mu", names(vec_nonreference)))
 
 ## Order of the interest groups
-response_order <- c("Habitat lease only", "Habitat lease curious", "Habitat lease unsure", "Uninterested")
+response_order <- c("Habitat lease interested", "Habitat lease curious", "Habitat lease unsure", "Uninterested")
 
 ## Covariate names, plus the interaction and intercept
 model_covariates <- table_covs |>

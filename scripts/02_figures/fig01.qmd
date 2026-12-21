@@ -2,7 +2,7 @@
 title: "Figure 1: factor analysis of mixed data"
 ---
 
-This script creates Figure 1 of the manuscript: (a) the variables on the first two dimensions of the factor analysis of mixed data (FAMD), with the interest group (a supplementary variable) in purple, and (b) the 95% confidence ellipses of each interest group on those dimensions.
+This script creates Figure 1 of the manuscript: (a) the variables on the first two dimensions of the factor analysis of mixed data (FAMD), with the interest group (a supplementary variable) in dark yellow, and (b) the 95% confidence ellipses of each interest group on those dimensions.
 
 # Load required packages
 
@@ -78,11 +78,11 @@ plot_variables <- fviz_famd_var(
     axis.text = element_text(size = 14)
   )
 
-# Add the interest group (supplementary variable) in purple ----
+# Add the interest group (supplementary variable) in dark yellow, so it stands out from the black covariates ----
 plot_variables <- fviz_add(
   plot_variables,
   res_famd$var$coord.sup,
-  color = "darkorchid",
+  color = "#B8860B",
   labelsize = 5,
   repel = TRUE
   )
@@ -120,8 +120,8 @@ plot_ellipses <- fviz_mfa_ind(
   ) +
   # Two-row legend so the five interest groups fit within the figure width
   guides(
-    color = guide_legend(nrow = 2, byrow = TRUE),
-    fill = guide_legend(nrow = 2, byrow = TRUE)
+    color = guide_legend(nrow = 2, byrow = TRUE, reverse = TRUE),
+    fill = guide_legend(nrow = 2, byrow = TRUE, reverse = TRUE)
   )
 
 plot_ellipses

@@ -95,14 +95,14 @@ coeffs_formatted <- coeffs |>
 
 # Order of the covariates on the y-axis: by their odds ratio for the habitat lease-only group ----
 order_y_axis <- coeffs_formatted |>
-  filter(response == "Habitat lease only") |>
+  filter(response == "Habitat lease interested") |>
   arrange(desc(mean)) |>
   pull(covariate.name)
 
 coeffs_formatted <- coeffs_formatted |>
   mutate(
     covariate.name = factor(covariate.name, levels = order_y_axis),
-    response = factor(response, levels = c("Habitat lease only", "Habitat lease curious", "Habitat lease unsure", "Uninterested")),
+    response = factor(response, levels = c("Habitat lease interested", "Habitat lease curious", "Habitat lease unsure", "Uninterested")),
     sig = as.factor(sig)
   )
 ```
