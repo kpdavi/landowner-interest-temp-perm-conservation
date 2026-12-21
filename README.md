@@ -1,4 +1,4 @@
-# Code for: The importance of social interactions and trust in organizations on landowner interest in temporary versus permanent conservation programs
+# Code for: The importance of social interactions and trust in organizations for landowner interest in temporary versus permanent conservation programs
 
 This repository contains the code to reproduce the analyses, Table 1, and Figures 1–5 of the manuscript.
 
