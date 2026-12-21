@@ -6,7 +6,7 @@ The analyses use landowners' answers to a 2023 survey about big game and conserv
 
 ## Data
 
-Download `data_survey.csv` from the Zenodo data record ([https://doi.org/10.5281/zenodo.24944959](https://doi.org/10.5281/zenodo.24944959)) and save it in the `data` folder (see `data/README.md`).
+Download `data_survey.csv` from the Zenodo data record ([https://doi.org/10.5281/zenodo.24944959](https://doi.org/10.5281/zenodo.24944959)) and save it in the `data` folder (see `data/README.md`). The data record will be public when the manuscript is published.
 
 To protect landowners' privacy, each landowner's state and county are replaced with a single random two-letter code (`state_county`).
 
