@@ -2,7 +2,7 @@
 
 This repository contains the code to reproduce the analyses, Table 1, and Figures 1–5 of the manuscript.
 
-In 2023, we surveyed private landowners in the northern Intermountain West, USA, about their experiences with big game on their land and their interest in conservation programs. The survey data include the answers of the 991 landowners who responded to the survey, for the survey questions used in the analyses: interest in a habitat lease, likelihood of placing a conservation easement on their land, interactions with and trust in agencies and organizations, year born, political views, and the percent of household income from non-agricultural sources. The full questionnaire is in Appendix S1 of the manuscript's supplement. The survey data are archived separately on Zenodo (see [Data](#data)).
+The analyses use landowners' answers to a 2023 survey about big game and conservation programs on private land in the northern Intermountain West, USA. We mailed the survey to 4,114 owners of properties of 40 acres or more, and 1,011 responded. The survey data (`data_survey.csv`) have one row for each of the 991 respondents who answered at least one of the questions used in our analyses: interest in a habitat lease, likelihood of placing a conservation easement on their land, interactions with and trust in agencies and organizations, year born, political views, and the percent of household income from non-agricultural sources. The full questionnaire is in Appendix S1 of the manuscript's supplement. The survey data are archived separately on Zenodo (see [Data](#data)).
 
 ## Data
 
